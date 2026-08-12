@@ -1,0 +1,14 @@
+# Local environment files (may contain secrets / tokens)
+.env
+docker/**/.env
+docker/**/config.properties
+
+# Helm rendered defaults
+kubernetes/helm/values.default.yaml
+
+# Docker Compose bind-mount data directories
+docker/**/data_volume/
+
+# OS / editor cruft
+.DS_Store
+*.swp

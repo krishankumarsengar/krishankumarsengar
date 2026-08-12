@@ -1,0 +1,81 @@
+# Example values for the official CubeAPM Helm chart.
+#
+# Usage:
+#   helm repo add cubeapm https://charts.cubeapm.com
+#   helm repo update cubeapm
+#   # Regenerate the full default values for your chart version:
+#   helm show values cubeapm/cubeapm > values.default.yaml
+#   # Install / upgrade with this overrides file:
+#   helm upgrade --install cubeapm cubeapm/cubeapm -f values.yaml
+#
+# This file contains ONLY the commonly-overridden keys. The exact schema can
+# vary between chart versions, so always diff against `values.default.yaml`
+# for your version. Reference: https://docs.cubeapm.com/install/kubernetes
+#
+# IMPORTANT: Do not commit real secrets. For production, store `token` and
+# `auth.key.session` in a Kubernetes Secret and reference them, or inject them
+# via `--set` / a sealed-secret / external-secrets rather than in plain values.
+
+image:
+  repository: cubeapm/cubeapm
+  tag: v1.14.0
+  pullPolicy: IfNotPresent
+
+# Number of CubeAPM replicas (StatefulSet). Use an odd number for clustering.
+replicaCount: 3
+
+# CubeAPM configuration. These map to keys documented at
+# https://docs.cubeapm.com/configure
+config:
+  # ---- Mandatory ----
+  token: "<your_cubeapm_token>"
+  # 32-char hex; generate with scripts/generate-session-key.sh
+  auth.key.session: "<32_char_hex_key>"
+
+  # ---- Important ----
+  base-url: "https://cube.example.com"
+  auth.sys-admins: "you@example.com"
+  time-zone: "UTC"
+
+  # External databases for config + auth data. Point these at managed MySQL or
+  # Postgres instances in production.
+  database.url: "mysql://root:root@tcp(cubeapm-mysql:3306)/cubeapm"
+  auth.database.url: "mysql://root:root@tcp(cubeapm-mysql-auth:3306)/cubeapm_auth"
+
+# Persistent storage for the telemetry data on each node.
+persistence:
+  enabled: true
+  # storageClass: ""   # use the cluster default unless you need a specific one
+  size: 50Gi
+
+resources:
+  requests:
+    cpu: "1"
+    memory: 2Gi
+  limits:
+    cpu: "2"
+    memory: 4Gi
+
+service:
+  type: ClusterIP
+  ports:
+    ui: 3125
+    apm: 3130
+    otlpGrpc: 4317
+    otlpHttp: 4318
+
+# Expose CubeAPM through an ingress controller. Adjust host / TLS / class to
+# match your environment.
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: cube.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: cubeapm-tls
+  #    hosts:
+  #      - cube.example.com
