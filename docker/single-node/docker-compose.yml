@@ -1,0 +1,98 @@
+# Single-node CubeAPM deployment.
+#
+# Suitable for local development, demos, and small workloads. It runs one
+# CubeAPM instance backed by two MySQL databases (config + auth) and exposes
+# the CubeAPM UI and ingest ports directly on the host.
+#
+# All secrets and versions are provided via a `.env` file (see `.env.example`).
+# After running `docker compose up -d`, CubeAPM is available on
+# http://localhost:3125.
+#
+# Inline `configs.content` requires Docker Compose >= 2.23.1 (Nov 2023). On
+# older versions, uncomment the volume mount for `config.properties` and create
+# a real file from `config.properties.example`.
+
+services:
+  cubeapm:
+    image: cubeapm/cubeapm:${CUBEAPM_VERSION}
+    container_name: cubeapm
+    configs:
+      - source: cubeapm
+        target: /root/config.properties
+    # volumes:
+    #   - ./config.properties:/root/config.properties
+    volumes:
+      - cubeapm_data:/root/data
+    environment:
+      - CUBE_CONFIG_FILE=/root/config.properties
+    ports:
+      - "3125:3125" # Web UI / API
+      - "3130:3130" # APM ingest (Elastic / New Relic / Jaeger / Zipkin)
+      - "4317:4317" # OpenTelemetry OTLP gRPC
+      - "4318:4318" # OpenTelemetry OTLP HTTP
+    healthcheck:
+      test: "netstat -ltn | grep -c ':3125'"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mysql_auth:
+        condition: service_healthy
+    restart: always
+
+  mysql:
+    image: mysql:${MYSQL_VERSION}
+    container_name: cubeapm-mysql
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=cubeapm
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: always
+
+  mysql_auth:
+    image: mysql:${MYSQL_VERSION}
+    container_name: cubeapm-mysql-auth
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=cubeapm_auth
+    volumes:
+      - mysql_auth_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: always
+
+configs:
+  # See https://docs.cubeapm.com/configure for the full configuration reference.
+  cubeapm:
+    content: |
+      # ---- Mandatory parameters ----
+      token=${CUBE_TOKEN}
+      auth.key.session=${CUBE_AUTH_KEY_SESSION}
+
+      # ---- Important parameters ----
+      base-url=${CUBE_BASE_URL}
+      auth.sys-admins=${CUBE_SYS_ADMINS}
+      time-zone=${CUBE_TIME_ZONE}
+
+      # Single node operation: no cluster peers.
+      cluster.peers=
+
+      # ---- Databases ----
+      database.url=mysql://root:${MYSQL_ROOT_PASSWORD}@tcp(mysql:3306)/cubeapm
+      auth.database.url=mysql://root:${MYSQL_ROOT_PASSWORD}@tcp(mysql_auth:3306)/cubeapm_auth
+
+volumes:
+  cubeapm_data:
+  mysql_data:
+  mysql_auth_data:

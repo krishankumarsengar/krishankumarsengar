@@ -1,0 +1,25 @@
+# Standalone CubeAPM configuration file.
+#
+# This file is only needed if your Docker Compose version is older than 2.23.1
+# and does not support inline `configs.content`. In that case:
+#   1. Copy this file to `config.properties` and fill in the values.
+#   2. Uncomment the `./config.properties:/root/config.properties` volume mount
+#      in docker-compose.yml (and comment out the `configs:` block).
+#
+# Full reference: https://docs.cubeapm.com/configure
+
+# ---- Mandatory parameters ----
+token=<your_cubeapm_token>
+auth.key.session=<32_char_hex_key>
+
+# ---- Important parameters ----
+base-url=http://localhost:3125
+auth.sys-admins=
+time-zone=UTC
+
+# Single node operation: leave cluster peers empty.
+cluster.peers=
+
+# ---- Databases ----
+database.url=mysql://root:change-me-please@tcp(mysql:3306)/cubeapm
+auth.database.url=mysql://root:change-me-please@tcp(mysql_auth:3306)/cubeapm_auth

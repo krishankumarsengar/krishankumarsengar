@@ -1,0 +1,144 @@
+# Three-node CubeAPM cluster.
+#
+# This mirrors the recommended production topology: three CubeAPM nodes behind
+# an nginx load balancer, backed by two MySQL databases (config + auth).
+#
+# In a real production environment each CubeAPM node should run on a separate
+# physical host and you would use your platform load balancer instead of the
+# bundled nginx. This compose file co-locates everything for evaluation.
+#
+# Secrets and versions come from a `.env` file (see `.env.example`).
+# After `docker compose up -d`, CubeAPM is available on http://localhost:3125.
+#
+# Inline `configs.content` requires Docker Compose >= 2.23.1.
+
+x-cubeapm: &cubeapm-node
+  image: cubeapm/cubeapm:${CUBEAPM_VERSION}
+  configs:
+    - source: cubeapm
+      target: /root/config.properties
+  environment:
+    - CUBE_CONFIG_FILE=/root/config.properties
+  healthcheck:
+    test: "netstat -ltn | grep -c ':3125'"
+    interval: 10s
+    timeout: 5s
+    retries: 10
+  restart: always
+
+services:
+  cubeapm1:
+    <<: *cubeapm-node
+    container_name: cubeapm1
+    volumes:
+      - cubeapm1_data:/root/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mysql_auth:
+        condition: service_healthy
+
+  cubeapm2:
+    <<: *cubeapm-node
+    container_name: cubeapm2
+    volumes:
+      - cubeapm2_data:/root/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mysql_auth:
+        condition: service_healthy
+      # let cubeapm1 start first and run db migrations
+      cubeapm1:
+        condition: service_healthy
+
+  cubeapm3:
+    <<: *cubeapm-node
+    container_name: cubeapm3
+    volumes:
+      - cubeapm3_data:/root/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mysql_auth:
+        condition: service_healthy
+      # let cubeapm1 start first and run db migrations
+      cubeapm1:
+        condition: service_healthy
+
+  mysql:
+    image: mysql:${MYSQL_VERSION}
+    container_name: cubeapm-mysql
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=cubeapm
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: always
+
+  mysql_auth:
+    image: mysql:${MYSQL_VERSION}
+    container_name: cubeapm-mysql-auth
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=cubeapm_auth
+    volumes:
+      - mysql_auth_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: always
+
+  # nginx load balances incoming traffic across the cubeapm nodes.
+  nginx:
+    image: nginx:${NGINX_VERSION}
+    container_name: cubeapm-nginx
+    configs:
+      - source: nginx
+        target: /etc/nginx/nginx.conf
+    ports:
+      - "3125:3125" # Web UI / API
+      - "3130:3130" # APM ingest
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP
+    depends_on:
+      - cubeapm1
+      - cubeapm2
+      - cubeapm3
+    restart: always
+
+configs:
+  # See https://docs.cubeapm.com/configure for the full configuration reference.
+  cubeapm:
+    content: |
+      # ---- Mandatory parameters ----
+      token=${CUBE_TOKEN}
+      auth.key.session=${CUBE_AUTH_KEY_SESSION}
+
+      # ---- Important parameters ----
+      base-url=${CUBE_BASE_URL}
+      auth.sys-admins=${CUBE_SYS_ADMINS}
+      time-zone=${CUBE_TIME_ZONE}
+
+      # All nodes in the cluster.
+      cluster.peers=cubeapm1,cubeapm2,cubeapm3
+
+      # ---- Databases ----
+      database.url=mysql://root:${MYSQL_ROOT_PASSWORD}@tcp(mysql:3306)/cubeapm
+      auth.database.url=mysql://root:${MYSQL_ROOT_PASSWORD}@tcp(mysql_auth:3306)/cubeapm_auth
+  nginx:
+    file: ./nginx.conf
+
+volumes:
+  cubeapm1_data:
+  cubeapm2_data:
+  cubeapm3_data:
+  mysql_data:
+  mysql_auth_data:
